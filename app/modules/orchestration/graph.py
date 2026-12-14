@@ -106,12 +106,22 @@ class Orchestrator:
 
     def _plan(self, state: ProjectState) -> None:
         state.status = "PLAN"
-        state.plan = ["design", "material", "nest", "param", "confirm", "cut"]
+        state.plan = ["design", "preview", "material", "nest", "param", "confirm", "cut"]
         log_event("plan", project=state.project_id, steps=state.plan)
 
     async def _step_design(self, state: ProjectState) -> None:
         state.design = await self.registry.get("generate_svg").call(state.spec)
+        assets = await self.registry.get("retrieve_assets").call(state.spec.item)
+        state.design["assets"] = assets
         state.status = "DESIGN"
+
+    async def _step_preview(self, state: ProjectState) -> None:
+        intent = state.intent_text or (state.spec.item if state.spec else "")
+        result = await self.registry.get("preview_check").call(state.design.get("svg", ""), intent)
+        if not result.ok:
+            state.human_required = True
+            state.human_reason = "设计校验未通过：" + "; ".join(result.issues or ["疑似偏差"])
+        state.status = "PREVIEW"
 
     async def _step_material(self, state: ProjectState) -> None:
         state.material_id = resolve_material(state.spec.material_hint)
@@ -146,14 +156,14 @@ class Orchestrator:
         state.status = "CUT"
 
 
-def build_orchestrator() -> Orchestrator:
+def build_orchestrator(llm=None, vlm=None, machine_client=None) -> Orchestrator:
     registry = ToolRegistry()
-    llm = create_llm_client()
-    vlm = create_vlm_client()
+    llm = llm or create_llm_client()
+    vlm = vlm or create_vlm_client()
     for name, func in build_multimodal_tools(llm=llm, vlm=vlm).items():
         # 模型调用较慢，单独放宽超时
         registry.register(Tool(name, func, idempotent=True, timeout=30.0))
-    machine_client = create_machine_client()
+    machine_client = machine_client or create_machine_client()
     for name, func in build_machine_tools(machine_client=machine_client).items():
         deterministic = name in {"calc_params", "nest_layout"}
         registry.register(Tool(name, func, idempotent=deterministic))
