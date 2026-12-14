@@ -13,6 +13,7 @@ from app.contracts.schemas import DesignSpec
 from app.core.llm import create_llm_client, create_vlm_client
 from app.core.observability import log_event, new_trace_id
 from app.core.security import detect_prompt_injection
+from app.core.tokens import estimate_tokens
 from app.core.toolkit import Tool, ToolRegistry
 from app.modules.machine.client import create_machine_client
 from app.modules.machine.params import MaterialRules
@@ -58,6 +59,10 @@ class Orchestrator:
 
     async def _execute(self, state: ProjectState) -> ProjectState:
         while state.idx < len(state.plan) and state.step_count < state.max_steps:
+            if state.tokens_used > state.token_budget:
+                state.errors.append("token budget exceeded")
+                state.status = "HUMAN_HANDOFF"
+                return state
             step = state.plan[state.idx]
             handler = getattr(self, f"_step_{step}", None)
             if handler is None:
@@ -92,6 +97,11 @@ class Orchestrator:
         if state.intent_text and detect_prompt_injection(state.intent_text):
             state.human_required = True
             state.human_reason = "检测到疑似提示注入"
+        # token 预算累计（图片按固定 token 占位 + 规格序列化估算）
+        state.tokens_used += estimate_tokens(state.intent_text or "")
+        if state.image:
+            state.tokens_used += 1024
+        state.tokens_used += estimate_tokens(state.spec)
         log_event("intent", project=state.project_id, item=state.spec.item)
 
     def _plan(self, state: ProjectState) -> None:

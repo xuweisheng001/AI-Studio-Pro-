@@ -31,6 +31,8 @@ class ProjectState:
     errors: list[str] = field(default_factory=list)
     step_count: int = 0
     max_steps: int = 10
+    token_budget: int = 3000
+    tokens_used: int = 0
     # 人机协作
     human_required: bool = False
     human_reason: str = ""
