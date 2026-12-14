@@ -1,0 +1,7 @@
+{
+  "rules": [
+    {"machine": "P2", "material_id": "maple_3mm", "thickness_mm": 3.0, "power": 60, "speed": 300, "passes": 1, "focus": 6.0, "min_power": 20, "max_power": 90, "version": "v2024.12"},
+    {"machine": "P2", "material_id": "acrylic_5mm", "thickness_mm": 5.0, "power": 75, "speed": 250, "passes": 2, "focus": 7.0, "min_power": 30, "max_power": 100, "version": "v2024.12"},
+    {"machine": "S1", "material_id": "maple_3mm", "thickness_mm": 3.0, "power": 50, "speed": 400, "passes": 1, "focus": 6.0, "min_power": 20, "max_power": 80, "version": "v2024.12"}
+  ]
+}

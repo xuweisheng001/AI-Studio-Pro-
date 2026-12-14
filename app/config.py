@@ -1,0 +1,46 @@
+"""应用配置（环境变量驱动，自动加载项目根目录 .env）。"""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+
+def _load_dotenv(path: str = ".env") -> None:
+    p = Path(path)
+    if not p.exists():
+        return
+    for line in p.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        os.environ.setdefault(key, value)
+
+
+_load_dotenv()
+
+
+class Settings:
+    def __init__(self) -> None:
+        self.app_env = os.getenv("APP_ENV", "dev")
+        self.pg_dsn = os.getenv("PG_DSN", "postgresql://aisp:aisp@localhost:5433/aisp")
+        self.redis_url = os.getenv("REDIS_URL", "redis://localhost:6379/0")
+
+        # 模型与 provider
+        self.llm_model = os.getenv("LLM_MODEL", "qwen-plus")
+        self.vlm_model = os.getenv("VLM_MODEL", "qwen-vl-plus")
+        self.llm_provider = os.getenv("LLM_PROVIDER", "mock")
+        self.vlm_provider = os.getenv("VLM_PROVIDER", "mock")
+
+        # DashScope（通义千问）OpenAI 兼容接口
+        self.dashscope_api_key = os.getenv("DASHSCOPE_API_KEY", "")
+        self.dashscope_base_url = os.getenv(
+            "DASHSCOPE_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1"
+        )
+
+        self.edge_enabled = os.getenv("EDGE_ENABLED", "1") == "1"
+
+
+settings = Settings()
