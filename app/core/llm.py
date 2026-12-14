@@ -168,17 +168,31 @@ def _vllm_llm() -> LLMClient:
     )
 
 
+def _edge_llm() -> LLMClient:
+    from app.config import settings
+
+    return OpenAICompatLLMClient(settings.edge_base_url, "", settings.edge_llm_model, timeout=1.0)
+
+
+def _edge_vlm() -> VLMClient:
+    from app.config import settings
+
+    return OpenAICompatVLMClient(settings.edge_base_url, "", settings.edge_vlm_model, timeout=1.0)
+
+
 LLM_PROVIDERS: dict[str, Callable[[], LLMClient]] = {
     "mock": MockLLMClient,
     "qwen": _dashscope_llm,
     "openai": _openai_llm,
     "vllm": _vllm_llm,
+    "edge": _edge_llm,
 }
 
 VLM_PROVIDERS: dict[str, Callable[[], VLMClient]] = {
     "mock": MockVLMClient,
     "qwen": _dashscope_vlm,
     "openai": _openai_vlm,
+    "edge": _edge_vlm,
 }
 
 

@@ -53,6 +53,9 @@ class Settings:
         self.embedding_model = os.getenv("EMBEDDING_MODEL", "text-embedding-v3")
 
         self.edge_enabled = os.getenv("EDGE_ENABLED", "1") == "1"
+        self.edge_base_url = os.getenv("EDGE_BASE_URL", "http://localhost:11434/v1")
+        self.edge_llm_model = os.getenv("EDGE_LLM_MODEL", "qwen2.5:1.5b")
+        self.edge_vlm_model = os.getenv("EDGE_VLM_MODEL", "qwen2.5-vl:7b")
         self.cost_cap = float(os.getenv("COST_CAP", "3.0"))
 
 
