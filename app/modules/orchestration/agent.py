@@ -10,6 +10,7 @@ from app.contracts.schemas import DesignSpec
 from app.core.llm import LLMClient, MockLLMClient
 from app.core.tokens import estimate_tokens
 from app.core.toolkit import Tool, ToolRegistry
+from app.modules.orchestration.graph import MATERIAL_NAME, MATERIAL_THICKNESS, resolve_material
 from app.modules.orchestration.state import ProjectState
 
 MAX_REPLAN = 3
@@ -116,9 +117,9 @@ class AgentOrchestrator:
                 style="简约雕刻",
                 confidence=0.8,
             )
-        state.material_id = "maple_3mm"
-        state.material_name = "枫木板 3mm"
-        state.thickness_mm = 3.0
+        state.material_id = resolve_material(state.spec.material_hint)
+        state.material_name = MATERIAL_NAME.get(state.material_id, state.material_id)
+        state.thickness_mm = MATERIAL_THICKNESS.get(state.material_id, 3.0)
         state.tokens_used += estimate_tokens(state.intent_text or "") + estimate_tokens(state.spec)
 
     async def _plan(self, state: ProjectState) -> list[dict]:
@@ -150,9 +151,24 @@ class AgentOrchestrator:
         try:
             result = await self.registry.get(tool_name).call(**step["args"])
             state.last_result = result
+            self._apply_result(state, tool_name, result)
             state.tokens_used += estimate_tokens(result)
         except Exception as e:  # noqa: BLE001
             state.errors.append(f"{tool_name}: {e}")
+
+    @staticmethod
+    def _apply_result(state: ProjectState, tool_name: str, result) -> None:
+        # 把已知工具结果写回类型化状态，供 API/指标/影子比对使用
+        if tool_name == "generate_svg":
+            state.design = result if isinstance(result, dict) else {"svg": result}
+        elif tool_name == "calc_params":
+            state.params = result
+        elif tool_name == "nest_layout":
+            state.nest = result
+        elif tool_name == "create_bom":
+            state.bom = result
+        elif tool_name == "send_job":
+            state.job = result
 
 
 def build_agent_orchestrator(llm: LLMClient | None = None) -> AgentOrchestrator:
