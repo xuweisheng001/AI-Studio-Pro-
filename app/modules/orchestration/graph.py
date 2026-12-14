@@ -12,6 +12,7 @@ from __future__ import annotations
 from app.contracts.schemas import DesignSpec
 from app.core.llm import create_llm_client, create_vlm_client
 from app.core.observability import log_event, new_trace_id
+from app.core.security import detect_prompt_injection
 from app.core.toolkit import Tool, ToolRegistry
 from app.modules.machine.client import create_machine_client
 from app.modules.machine.params import MaterialRules
@@ -88,6 +89,9 @@ class Orchestrator:
                 style="简约雕刻",
                 confidence=0.8,
             )
+        if state.intent_text and detect_prompt_injection(state.intent_text):
+            state.human_required = True
+            state.human_reason = "检测到疑似提示注入"
         log_event("intent", project=state.project_id, item=state.spec.item)
 
     def _plan(self, state: ProjectState) -> None:
