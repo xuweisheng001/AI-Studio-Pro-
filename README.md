@@ -1,29 +1,123 @@
 # xTool AI Studio Pro
 
-从创意到成品的商业 Agent 落地代码。按 3 人模块划分：
+xTool 激光业务的商业 Agent：把用户的**一句话 / 一张图**转化为**可执行的设计方案**，并驱动材料选择、二维排版、确定性参数、耗材 BOM 与机器任务下发，形成「创意 → 成品」的端到端闭环。
 
-- **共享基建 `app/core`**：工具框架（重试/熔断/幂等）、幂等键、可观测、鉴权、DB
-- **模块 A `app/modules/orchestration`**：Planner/Reasoner + Tool-Use + 状态机
-- **模块 B `app/modules/multimodal`**：VLM 意图 / SVG 生成 / RAG / 预览校验（当前为 mock）
-- **模块 C `app/modules/machine`**：参数引擎（确定性）/ nesting / BOM / send_job
+## 架构
 
-## 垂直切片（当前可运行）
+系统分五层，遵循「确定性交给程序、不确定性交给模型、流程交给状态机」的原则：
+
+| 层 | 模块 | 职责 |
+| --- | --- | --- |
+| 编排层 | `app/modules/orchestration` | LangGraph 同构状态机、Planner/Reasoner、Tool-Use、人工介入、断点续跑 |
+| 能力层 | `app/modules/multimodal` | VLM 意图理解、SVG 生成、RAG、预览校验（经模型适配器接入） |
+| 能力层 | `app/modules/machine` | 确定性参数引擎、skyline 二维装箱、BOM、幂等 send_job |
+| 基建层 | `app/core` | 工具框架（重试/熔断/幂等）、幂等键、outbox、观测、鉴权、PG 持久化、LLM/VLM 适配器、存储工厂 |
+| 契约层 | `app/contracts` | 冻结的 7 工具契约与跨模块 Schema |
+
+## 技术栈
+
+| 领域 | 选型 |
+| --- | --- |
+| 语言/运行时 | Python 3.11（兼容 3.9） |
+| 编排 | LangGraph 同构状态机 + `graph_langgraph.py` 生产绑定 |
+| 模型 | LLM/VLM 适配层：mock（离线/测试）+ 通义千问（DashScope） |
+| 存储 | PostgreSQL（幂等键/outbox/checkpoint），不可用时自动回退内存 |
+| API | FastAPI |
+| 可观测 | trace_id 上下文 + 结构化日志（生产接 OpenTelemetry） |
+
+## 目录结构
 
 ```
-一句话/一张图 → intent → design → material → nest → param → confirm → cut → done
+aistudio-pro/
+├── app/
+│   ├── contracts/        # P0 冻结契约
+│   ├── core/             # 共享基建
+│   ├── modules/          # 编排 / 多模态 / 机器 三模块
+│   ├── api/ + main.py    # FastAPI 路由与应用入口
+│   └── data/             # 材料参数规则表
+├── db/schema.sql         # 7 表幂等 DDL
+├── scripts/              # demo / 真实全链路 / 连通性 / 评测 / 建表
+├── tests/                # 28 用例
+├── .github/workflows/    # CI
+├── docker-compose.yml
+└── requirements.txt
 ```
 
-关键约束：**参数由 `material_rules` 规则库确定性产出，模型不可生成**。
+## 快速开始
+
+```bash
+pip install -r requirements.txt
+cp .env.example .env        # 填入 DASHSCOPE_API_KEY 等配置
+docker compose up -d postgres
+python -m scripts.init_pg    # 应用 db/schema.sql
+python -m pytest -q          # 28 用例
+```
 
 ## 运行
 
 ```bash
-pip install -r requirements.txt
-python -m scripts.demo          # 跑通垂直切片
-pytest -q                       # 单元 + 契约 + 切片测试
+# 端到端（离线，mock 模型）
+python -m scripts.demo
+
+# 真实全链路（图片 → VLM → LLM → 参数 → BOM，需 qwen key）
+python -m scripts.demo_real
+
+# 通义千问连通性
+python -m scripts.smoke_qwen
+
+# 评测（护栏 + golden set）
+python -m scripts.eval
 ```
 
-## 说明
+## 配置
 
-`app/modules/orchestration/graph.py` 是零重依赖的纯 Python 状态机（与 LangGraph 同构）；
-`graph_langgraph.py` 是生产用 LangGraph 绑定（需安装 langgraph）。
+| 变量 | 说明 | 默认 |
+| --- | --- | --- |
+| `LLM_PROVIDER` / `VLM_PROVIDER` | 模型实现：`mock` / `qwen` | `mock` |
+| `DASHSCOPE_API_KEY` | 通义千问密钥 | — |
+| `DASHSCOPE_BASE_URL` | DashScope OpenAI 兼容端点 | `https://dashscope.aliyuncs.com/compatible-mode/v1` |
+| `LLM_MODEL` / `VLM_MODEL` | 模型名 | `qwen-plus` / `qwen3-vl-plus` |
+| `PG_DSN` | PostgreSQL 连接串 | `postgresql://aisp:aisp@localhost:5433/aisp` |
+
+模型接入方式：实现 `LLMClient` / `VLMClient` 接口，并在 `create_llm_client` / `create_vlm_client` 注册对应 provider，编排与工具层零改动。
+
+## 核心设计
+
+- **确定性优先**：监管/参数类字段由规则库与纯函数产出，模型不可生成；`calc_params` 越界即 `UnsafeParams`，端侧二次校验。
+- **显式状态机**：流程走向由 plan + 条件边控制，模型不得改状态。
+- **长时序可恢复**：`checkpoint` 按 `project_id` 持久化，服务重启后断点续跑。
+- **写操作幂等**：`create_bom` / `send_job` 走幂等键，`ON CONFLICT` 兜底。
+- **事件不丢不重**：`outbox` 出站箱 + 投递器。
+- **模型可插拔**：mock / qwen 双实现，环境变量切换。
+
+## 团队分工（3 人）
+
+| 角色 | 模块 |
+| --- | --- |
+| Dev A（牵头） | 编排与长时序 + 共享基建 |
+| Dev B | 多模态与生成 |
+| Dev C | 机器与参数 |
+
+## 测试
+
+`python -m pytest -q`：单元（参数安全/装箱/规则版本化）、契约（7 工具签名）、垂直切片、人工介入、断点续跑（内存 + PG）、幂等、模型适配器、API→PG 全链路。
+
+## 评测
+
+`python -m scripts.eval` 运行确定性护栏（未知材料阻断、越界拦截、材料归一化）与 golden set 设计/材料准确率；`LLM_PROVIDER=qwen` 时走真实模型。
+
+## CI
+
+GitHub Actions：push / PR 触发，起 Postgres 服务容器，执行 `pytest` 与护栏评测。
+
+## 安全
+
+- 密钥只存放在 `.env`（已 `.gitignore`），不进入版本库；生产建议迁移至 Vault/KMS。
+- 关键写操作需人工确认，越权/注入由 Schema 校验与工具级权限拦截。
+
+## 路线图
+
+1. 真实模型 client 完善（OpenAI/本地 Qwen，多 provider 注册）
+2. 评测集扩充与回归门禁
+3. 真实机器 API 与端侧控制闭环
+4. 可观测接入 OpenTelemetry + Prometheus
