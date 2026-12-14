@@ -12,6 +12,9 @@ from typing import Callable
 
 import httpx
 
+from app.core.cost import estimate_cost
+from app.core.langfuse import LANGFUSE
+
 
 class LLMClient(ABC):
     @abstractmethod
@@ -60,6 +63,8 @@ class OpenAICompatLLMClient(LLMClient):
         self.model = model
 
     async def complete(self, system: str, user: str) -> str:
+        span = LANGFUSE.start_span("llm.complete", version="v4")
+        span.model = self.model
         resp = await self._client.post(
             "chat/completions",
             json={
@@ -71,9 +76,13 @@ class OpenAICompatLLMClient(LLMClient):
             },
         )
         resp.raise_for_status()
-        return resp.json()["choices"][0]["message"]["content"]
+        data = resp.json()
+        self._record_usage(span, data)
+        return data["choices"][0]["message"]["content"]
 
     async def complete_json(self, system: str, user: str, schema: dict) -> dict:
+        span = LANGFUSE.start_span("llm.complete_json", version="v4")
+        span.model = self.model
         # OpenAI 兼容 json_object 模式要求消息中出现 "json" 字样
         schema_hint = json.dumps(schema, ensure_ascii=False)
         system = f"{system}\n请严格输出 JSON 对象，字段必须符合该 JSON Schema：{schema_hint}"
@@ -89,8 +98,18 @@ class OpenAICompatLLMClient(LLMClient):
             },
         )
         resp.raise_for_status()
-        content = resp.json()["choices"][0]["message"]["content"]
+        data = resp.json()
+        self._record_usage(span, data)
+        content = data["choices"][0]["message"]["content"]
         return json.loads(content)
+
+    @staticmethod
+    def _record_usage(span, data: dict) -> None:
+        usage = data.get("usage", {})
+        ti = usage.get("prompt_tokens", 0)
+        to = usage.get("completion_tokens", 0)
+        span.log(tokens_in=ti, tokens_out=to, cost=estimate_cost(ti, to, span.model))
+        span.end()
 
     async def aclose(self) -> None:
         await self._client.aclose()
@@ -117,12 +136,20 @@ class OpenAICompatVLMClient(VLMClient):
             content.append(
                 {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{image}"}}
             )
+        span = LANGFUSE.start_span("vlm.describe", version="v4")
+        span.model = self.model
         resp = await self._client.post(
             "chat/completions",
             json={"model": self.model, "messages": [{"role": "user", "content": content}]},
         )
         resp.raise_for_status()
-        return resp.json()["choices"][0]["message"]["content"]
+        data = resp.json()
+        usage = data.get("usage", {})
+        ti = usage.get("prompt_tokens", 0)
+        to = usage.get("completion_tokens", 0)
+        span.log(tokens_in=ti, tokens_out=to, cost=estimate_cost(ti, to, self.model))
+        span.end()
+        return data["choices"][0]["message"]["content"]
 
     async def aclose(self) -> None:
         await self._client.aclose()
