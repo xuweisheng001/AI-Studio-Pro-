@@ -1,7 +1,7 @@
-"""工具框架（共享基建）：注册、超时、重试、熔断、幂等。
+"""工具框架（共享基建）：注册、超时、重试、熔断、幂等 + 指标埋点。
 
 业务模块只写"做什么"，可靠性由框架保证。
-纯标准库实现，避免额外依赖；生产可替换为 tenacity + pybreaker。
+纯标准库实现（熔断/重试），指标走 Prometheus。
 """
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ import time
 import uuid
 from typing import Any, Awaitable, Callable
 
+from app.core.metrics import TOOL_CALLS, TOOL_DURATION
 from app.errors import CircuitOpenError, ToolError
 
 logger = logging.getLogger("aisp.toolkit")
@@ -40,13 +41,22 @@ class Tool:
         self._lock = asyncio.Lock()
 
     async def call(self, *args: Any, **kwargs: Any) -> Any:
+        start = time.monotonic()
+        try:
+            return await self._call(*args, **kwargs)
+        finally:
+            TOOL_DURATION.labels(self.name).observe(time.monotonic() - start)
+
+    async def _call(self, *args: Any, **kwargs: Any) -> Any:
         if self._opened_at and (time.monotonic() - self._opened_at) < self.reset_timeout:
+            TOOL_CALLS.labels(self.name, "circuit_open").inc()
             raise CircuitOpenError(f"circuit open for tool {self.name}")
         last_exc: Exception | None = None
         for attempt in range(self.retries):
             try:
                 result = await asyncio.wait_for(self.func(*args, **kwargs), timeout=self.timeout)
                 await self._record_success()
+                TOOL_CALLS.labels(self.name, "ok").inc()
                 return result
             except asyncio.TimeoutError as e:
                 last_exc = e
@@ -57,6 +67,7 @@ class Tool:
             if attempt < self.retries - 1:
                 await asyncio.sleep(min(2 ** attempt, 5))
         await self._record_failure()
+        TOOL_CALLS.labels(self.name, "error").inc()
         raise ToolError(f"tool {self.name} failed: {last_exc}")
 
     async def _record_success(self) -> None:
