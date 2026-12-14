@@ -1,14 +1,14 @@
-"""模型适配器（共享基建）：LLM / VLM 客户端抽象 + mock / 通义千问实现。
+"""模型适配器（共享基建）：LLM / VLM 客户端抽象 + provider 注册表。
 
-模块 B 只依赖接口；LLM_PROVIDER / VLM_PROVIDER 切换实现：
-  mock → Mock 客户端（测试/离线）
-  qwen → DashScope OpenAI 兼容接口（通义千问）
+内置 provider：mock / qwen / openai / vllm（后三者均为 OpenAI 兼容接口）。
+新增模型只需实现 LLMClient / VLMClient 并 register 一个名字。
 """
 from __future__ import annotations
 
 import json
 import os
 from abc import ABC, abstractmethod
+from typing import Callable
 
 import httpx
 
@@ -49,7 +49,7 @@ class MockVLMClient(VLMClient):
 
 
 class OpenAICompatLLMClient(LLMClient):
-    """OpenAI 兼容 chat/completions（通义千问 / vLLM 等）。"""
+    """OpenAI 兼容 chat/completions（通义千问 / OpenAI / vLLM 等）。"""
 
     def __init__(self, base_url: str, api_key: str, model: str, timeout: float = 30.0) -> None:
         self._client = httpx.AsyncClient(
@@ -74,7 +74,7 @@ class OpenAICompatLLMClient(LLMClient):
         return resp.json()["choices"][0]["message"]["content"]
 
     async def complete_json(self, system: str, user: str, schema: dict) -> dict:
-        # DashScope 要求消息中必须出现 "json" 字样才允许 json_object 模式
+        # OpenAI 兼容 json_object 模式要求消息中出现 "json" 字样
         schema_hint = json.dumps(schema, ensure_ascii=False)
         system = f"{system}\n请严格输出 JSON 对象，字段必须符合该 JSON Schema：{schema_hint}"
         resp = await self._client.post(
@@ -96,8 +96,8 @@ class OpenAICompatLLMClient(LLMClient):
         await self._client.aclose()
 
 
-class QwenVLMClient(VLMClient):
-    """通义千问视觉理解（qwen-vl 系列，OpenAI 兼容多模态 content）。"""
+class OpenAICompatVLMClient(VLMClient):
+    """OpenAI 兼容多模态 content（qwen-vl / gpt-4o 视觉 / 本地 VLM）。"""
 
     def __init__(self, base_url: str, api_key: str, model: str, timeout: float = 30.0) -> None:
         self._client = httpx.AsyncClient(
@@ -128,27 +128,81 @@ class QwenVLMClient(VLMClient):
         await self._client.aclose()
 
 
+def _dashscope_llm() -> LLMClient:
+    from app.config import settings
+
+    return OpenAICompatLLMClient(
+        settings.dashscope_base_url, settings.dashscope_api_key, settings.llm_model
+    )
+
+
+def _dashscope_vlm() -> VLMClient:
+    from app.config import settings
+
+    return OpenAICompatVLMClient(
+        settings.dashscope_base_url, settings.dashscope_api_key, settings.vlm_model
+    )
+
+
+def _openai_llm() -> LLMClient:
+    return OpenAICompatLLMClient(
+        os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1"),
+        os.getenv("OPENAI_API_KEY", ""),
+        os.getenv("OPENAI_MODEL", "gpt-4o"),
+    )
+
+
+def _openai_vlm() -> VLMClient:
+    return OpenAICompatVLMClient(
+        os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1"),
+        os.getenv("OPENAI_API_KEY", ""),
+        os.getenv("OPENAI_MODEL", "gpt-4o"),
+    )
+
+
+def _vllm_llm() -> LLMClient:
+    return OpenAICompatLLMClient(
+        os.getenv("VLLM_BASE_URL", "http://localhost:8000/v1"),
+        os.getenv("VLLM_API_KEY", ""),
+        os.getenv("LLM_MODEL", "qwen2.5-72b-instruct"),
+    )
+
+
+LLM_PROVIDERS: dict[str, Callable[[], LLMClient]] = {
+    "mock": MockLLMClient,
+    "qwen": _dashscope_llm,
+    "openai": _openai_llm,
+    "vllm": _vllm_llm,
+}
+
+VLM_PROVIDERS: dict[str, Callable[[], VLMClient]] = {
+    "mock": MockVLMClient,
+    "qwen": _dashscope_vlm,
+    "openai": _openai_vlm,
+}
+
+
+def register_llm_provider(name: str, factory: Callable[[], LLMClient]) -> None:
+    LLM_PROVIDERS[name] = factory
+
+
+def register_vlm_provider(name: str, factory: Callable[[], VLMClient]) -> None:
+    VLM_PROVIDERS[name] = factory
+
+
 def create_llm_client(provider: str | None = None) -> LLMClient:
     from app.config import settings
 
     p = provider or settings.llm_provider
-    if p == "mock":
-        return MockLLMClient()
-    if p == "qwen":
-        return OpenAICompatLLMClient(
-            settings.dashscope_base_url, settings.dashscope_api_key, settings.llm_model
-        )
-    raise NotImplementedError(f"LLM provider '{p}' 未实现")
+    if p not in LLM_PROVIDERS:
+        raise NotImplementedError(f"LLM provider '{p}' 未注册")
+    return LLM_PROVIDERS[p]()
 
 
 def create_vlm_client(provider: str | None = None) -> VLMClient:
     from app.config import settings
 
     p = provider or settings.vlm_provider
-    if p == "mock":
-        return MockVLMClient()
-    if p == "qwen":
-        return QwenVLMClient(
-            settings.dashscope_base_url, settings.dashscope_api_key, settings.vlm_model
-        )
-    raise NotImplementedError(f"VLM provider '{p}' 未实现")
+    if p not in VLM_PROVIDERS:
+        raise NotImplementedError(f"VLM provider '{p}' 未注册")
+    return VLM_PROVIDERS[p]()

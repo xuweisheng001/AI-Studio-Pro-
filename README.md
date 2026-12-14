@@ -117,7 +117,9 @@ GitHub Actions：push / PR 触发，起 Postgres 服务容器，执行 `pytest` 
 
 ## 路线图
 
-1. 真实模型 client 完善（OpenAI/本地 Qwen，多 provider 注册）
-2. 评测集扩充与回归门禁
-3. 真实机器 API 与端侧控制闭环
-4. 可观测接入 OpenTelemetry + Prometheus
+| 项 | 状态 |
+| --- | --- |
+| 真实模型 client（mock / qwen / openai / vllm，provider 注册表） | ✅ 已完成 |
+| 真实机器 API 与端侧控制闭环（MachineClient） | ✅ 已完成 |
+| 可观测（Prometheus 指标 + `/metrics`） | ✅ 已完成 |
+| 评测集扩充与回归门禁 | 进行中 |
