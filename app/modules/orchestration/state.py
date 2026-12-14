@@ -33,6 +33,8 @@ class ProjectState:
     max_steps: int = 10
     token_budget: int = 3000
     tokens_used: int = 0
+    replan_count: int = 0
+    last_result: object = None
     # 人机协作
     human_required: bool = False
     human_reason: str = ""

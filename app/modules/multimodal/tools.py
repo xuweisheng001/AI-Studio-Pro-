@@ -80,6 +80,8 @@ def build_multimodal_tools(
         return _coerce_spec(spec)
 
     async def _svg(spec):
+        if isinstance(spec, dict):
+            spec = DesignSpec(**spec)
         return generate_svg(spec)
 
     async def _assets(query: str):

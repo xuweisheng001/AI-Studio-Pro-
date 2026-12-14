@@ -28,6 +28,8 @@ class Tool:
         idempotent: bool = False,
         fail_max: int = 5,
         reset_timeout: float = 30.0,
+        description: str = "",
+        input_schema: dict | None = None,
     ) -> None:
         self.name = name
         self.func = func
@@ -36,6 +38,8 @@ class Tool:
         self.idempotent = idempotent
         self.fail_max = fail_max
         self.reset_timeout = reset_timeout
+        self.description = description
+        self.input_schema = input_schema or {}
         self._failures = 0
         self._opened_at: float | None = None
         self._lock = asyncio.Lock()
@@ -94,3 +98,9 @@ class ToolRegistry:
         if name not in self._tools:
             raise ToolError(f"unknown tool: {name}")
         return self._tools[name]
+
+    def describe(self) -> list[dict]:
+        return [
+            {"name": t.name, "description": t.description, "input_schema": t.input_schema}
+            for t in self._tools.values()
+        ]
