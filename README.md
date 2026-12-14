@@ -36,8 +36,8 @@ aistudio-pro/
 │   ├── api/ + main.py    # FastAPI 路由与应用入口
 │   └── data/             # 材料参数规则表
 ├── db/schema.sql         # 7 表幂等 DDL
-├── scripts/              # demo / 真实全链路 / 连通性 / 评测 / 建表
-├── tests/                # 28 用例
+├── scripts/              # demo / 真实全链路 / 连通性 / 评测 / 模拟 / 建表
+├── tests/                # 62 用例
 ├── .github/workflows/    # CI
 ├── docker-compose.yml
 └── requirements.txt
@@ -50,7 +50,7 @@ pip install -r requirements.txt
 cp .env.example .env        # 填入 DASHSCOPE_API_KEY 等配置
 docker compose up -d postgres
 python -m scripts.init_pg    # 应用 db/schema.sql
-python -m pytest -q          # 28 用例
+python -m pytest -q          # 62 用例
 ```
 
 ## 运行
@@ -67,6 +67,12 @@ python -m scripts.smoke_qwen
 
 # 评测（护栏 + golden set）
 python -m scripts.eval
+
+# 流量与业务数据模拟（mock，快速验证指标口径）
+python -m scripts.simulate --n 200
+
+# 真实模型成本/延迟（qwen，产生真实 API 调用）
+python -m scripts.simulate --provider qwen --n 10
 ```
 
 ## 配置
@@ -108,6 +114,10 @@ python -m scripts.eval
 ## 评测
 
 `python -m scripts.eval` 运行确定性护栏（未知材料阻断、越界拦截、材料归一化）与 golden set 设计/材料准确率；`LLM_PROVIDER=qwen` 时走真实模型。
+
+## 模拟与压测
+
+`scripts/simulate.py` 生成用户分群（creator / small_business / edu）与意图，并发跑编排，产出付费转化率、耗材 attach、ARPU、延迟、单票成本等指标到 `sim_report.json`；`scripts/load_test.py` 输出 QPS / 平均 / P95 延迟。
 
 ## CI
 
