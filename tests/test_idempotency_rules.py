@@ -5,7 +5,7 @@ import pytest
 
 from app.core.idempotency import IdempotencyStore
 from app.errors import UnsafeParams
-from app.modules.machine.params import MaterialRule
+from app.modules.machine.params import MaterialRule, MaterialRules, calc_params
 from app.modules.machine.repo import MaterialRulesRepo
 from app.modules.machine.tools import build_machine_tools
 
@@ -44,6 +44,7 @@ def test_material_rules_repo_missing_raises():
 @pytest.mark.asyncio
 async def test_machine_tools_use_idempotency():
     tools = build_machine_tools()
-    j1 = await tools["send_job"]("P2", "p1", None)
-    j2 = await tools["send_job"]("P2", "p1", None)
+    params = calc_params("P2", "maple_3mm", 3.0, MaterialRules())
+    j1 = await tools["send_job"]("P2", "p1", params)
+    j2 = await tools["send_job"]("P2", "p1", params)
     assert j1.job_id == j2.job_id

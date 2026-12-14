@@ -13,6 +13,7 @@ from app.contracts.schemas import DesignSpec
 from app.core.llm import create_llm_client, create_vlm_client
 from app.core.observability import log_event, new_trace_id
 from app.core.toolkit import Tool, ToolRegistry
+from app.modules.machine.client import create_machine_client
 from app.modules.machine.params import MaterialRules
 from app.modules.machine.tools import build_machine_tools
 from app.modules.multimodal.tools import build_multimodal_tools
@@ -138,7 +139,8 @@ def build_orchestrator() -> Orchestrator:
     for name, func in build_multimodal_tools(llm=llm, vlm=vlm).items():
         # 模型调用较慢，单独放宽超时
         registry.register(Tool(name, func, idempotent=True, timeout=30.0))
-    for name, func in build_machine_tools().items():
+    machine_client = create_machine_client()
+    for name, func in build_machine_tools(machine_client=machine_client).items():
         deterministic = name in {"calc_params", "nest_layout"}
         registry.register(Tool(name, func, idempotent=deterministic))
     return Orchestrator(registry)

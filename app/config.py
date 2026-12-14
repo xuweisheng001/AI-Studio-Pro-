@@ -40,6 +40,11 @@ class Settings:
             "DASHSCOPE_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1"
         )
 
+        # 机器下发
+        self.machine_provider = os.getenv("MACHINE_PROVIDER", "mock")
+        self.machine_api_url = os.getenv("MACHINE_API_URL", "")
+        self.machine_api_key = os.getenv("MACHINE_API_KEY", "")
+
         self.edge_enabled = os.getenv("EDGE_ENABLED", "1") == "1"
 
 
