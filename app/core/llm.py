@@ -54,11 +54,19 @@ class MockVLMClient(VLMClient):
 class OpenAICompatLLMClient(LLMClient):
     """OpenAI 兼容 chat/completions（通义千问 / OpenAI / vLLM 等）。"""
 
-    def __init__(self, base_url: str, api_key: str, model: str, timeout: float = 30.0) -> None:
+    def __init__(
+        self,
+        base_url: str,
+        api_key: str,
+        model: str,
+        timeout: float = 30.0,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
         self._client = httpx.AsyncClient(
             base_url=base_url,
             timeout=timeout,
             headers={"Authorization": f"Bearer {api_key}"},
+            transport=transport,
         )
         self.model = model
 
@@ -118,11 +126,19 @@ class OpenAICompatLLMClient(LLMClient):
 class OpenAICompatVLMClient(VLMClient):
     """OpenAI 兼容多模态 content（qwen-vl / gpt-4o 视觉 / 本地 VLM）。"""
 
-    def __init__(self, base_url: str, api_key: str, model: str, timeout: float = 30.0) -> None:
+    def __init__(
+        self,
+        base_url: str,
+        api_key: str,
+        model: str,
+        timeout: float = 30.0,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
         self._client = httpx.AsyncClient(
             base_url=base_url,
             timeout=timeout,
             headers={"Authorization": f"Bearer {api_key}"},
+            transport=transport,
         )
         self.model = model
 
