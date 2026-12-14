@@ -10,6 +10,7 @@ import httpx
 
 from app.contracts.schemas import CutParams, JobResult
 from app.errors import UnsafeParams
+from app.modules.machine.edge import EdgeQueue
 from app.modules.machine.params import edge_safety_check
 
 
@@ -33,25 +34,35 @@ class HttpMachineClient(MachineClient):
         api_key: str = "",
         timeout: float = 10.0,
         transport: httpx.AsyncBaseTransport | None = None,
+        offline_queue: EdgeQueue | None = None,
+        offline_enabled: bool = True,
     ) -> None:
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         self._client = httpx.AsyncClient(
             base_url=base_url, headers=headers, timeout=timeout, transport=transport
         )
+        self.offline_queue = offline_queue or EdgeQueue()
+        self.offline_enabled = offline_enabled
 
     async def submit_job(self, machine: str, project_id: str, params: CutParams) -> JobResult:
         if not edge_safety_check(params):
             raise UnsafeParams("edge safety check failed")
-        resp = await self._client.post(
-            "jobs",
-            json={
-                "machine": machine,
-                "project_id": project_id,
-                "params": params.model_dump(),
-            },
-        )
-        resp.raise_for_status()
-        return JobResult(**resp.json())
+        payload = {
+            "machine": machine,
+            "project_id": project_id,
+            "params": params.model_dump(),
+        }
+        job_id = f"{machine}:{project_id}"
+        try:
+            resp = await self._client.post("jobs", json=payload)
+            resp.raise_for_status()
+            return JobResult(**resp.json())
+        except (httpx.ConnectError, httpx.TransportError):
+            # 断网降级：已确认任务落本地队列，网络恢复后重投
+            if not self.offline_enabled:
+                raise
+            self.offline_queue.enqueue({"job_id": job_id, "status": "queued_offline", "payload": payload})
+            return JobResult(job_id=job_id, status="queued_offline")
 
     async def aclose(self) -> None:
         await self._client.aclose()
