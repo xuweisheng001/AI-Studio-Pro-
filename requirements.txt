@@ -7,7 +7,6 @@ fastapi>=0.110
 uvicorn[standard]>=0.29
 asyncpg>=0.29
 prometheus-client>=0.20
-# 生产（可选，接入时安装）：
-# langgraph>=0.2
-# langchain-core>=0.2
-# pymilvus>=2.4     # 向量库切 Milvus 时安装
+langgraph>=0.2,<0.4
+pymilvus>=2.4
+numpy>=1.24

@@ -53,17 +53,16 @@ class MilvusVectorStore(VectorStore):
     def _ensure(self):
         if self._client is None:
             try:
-                from pymilvus import MilvusClient  # noqa: PLC0415
+                from pymilvus import DataType, MilvusClient  # noqa: PLC0415
             except ImportError as e:
                 raise RuntimeError("pymilvus 未安装，请 pip install pymilvus") from e
             self._client = MilvusClient(uri=self.uri)
             if not self._client.has_collection(self.collection):
-                self._client.create_collection(
-                    collection_name=self.collection,
-                    dimension=self.dim,
-                    metric_type="COSINE",
-                    enable_dynamic_field=True,
-                )
+                schema = self._client.create_schema(auto_id=False, enable_dynamic_field=False)
+                schema.add_field("id", DataType.VARCHAR, is_primary=True, max_length=128)
+                schema.add_field("vector", DataType.FLOAT_VECTOR, dim=self.dim)
+                schema.add_field("meta", DataType.VARCHAR, max_length=4096)
+                self._client.create_collection(self.collection, schema=schema, metric_type="COSINE")
         return self._client
 
     def upsert(self, item_id: str, vector: list[float], metadata: dict) -> None:
