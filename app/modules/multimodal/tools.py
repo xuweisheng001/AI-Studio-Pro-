@@ -44,8 +44,22 @@ def generate_svg(spec: DesignSpec) -> dict:
     return {"svg": svg, "preview_url": "https://mock/preview.png", "asset_refs": []}
 
 
-def preview_check(svg: str, intent: str) -> PreviewCheck:
-    return PreviewCheck(ok=True, issues=[], score=0.95)
+PREVIEW_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "ok": {"type": "boolean"},
+        "issues": {"type": "array", "items": {"type": "string"}},
+        "score": {"type": "number"},
+    },
+    "required": ["ok"],
+}
+
+
+def _coerce_preview(result: dict) -> PreviewCheck:
+    ok = bool(result.get("ok", True))
+    score = result.get("score")
+    score = float(score) if score is not None else (1.0 if ok else 0.0)
+    return PreviewCheck(ok=ok, issues=list(result.get("issues") or []), score=score)
 
 
 def build_multimodal_tools(
@@ -71,7 +85,12 @@ def build_multimodal_tools(
         return await retrieve_assets(query, embedder, store)
 
     async def _preview(svg: str, intent: str):
-        return preview_check(svg, intent)
+        result = await llm.complete_json(
+            "你是质检助手，判断生成的设计是否符合用户意图。",
+            f"用户意图：{intent}\n设计 SVG：{svg[:2000]}",
+            PREVIEW_SCHEMA,
+        )
+        return _coerce_preview(result)
 
     return {
         "intent_from_image": _intent,
