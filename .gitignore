@@ -6,3 +6,4 @@ venv/
 .pytest_cache/
 dist/
 *.egg-info/
+sim_report.json
