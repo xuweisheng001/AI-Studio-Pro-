@@ -53,6 +53,7 @@ class Settings:
         self.embedding_model = os.getenv("EMBEDDING_MODEL", "text-embedding-v3")
 
         self.edge_enabled = os.getenv("EDGE_ENABLED", "1") == "1"
+        self.cost_cap = float(os.getenv("COST_CAP", "3.0"))
 
 
 settings = Settings()

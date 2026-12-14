@@ -59,6 +59,7 @@ def _coerce_preview(result: dict) -> PreviewCheck:
     ok = bool(result.get("ok", True))
     score = result.get("score")
     score = float(score) if score is not None else (1.0 if ok else 0.0)
+    score = max(0.0, min(1.0, score))  # 模型可能给 0-10 或 0-100，统一钳位到 [0,1]
     return PreviewCheck(ok=ok, issues=list(result.get("issues") or []), score=score)
 
 
