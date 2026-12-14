@@ -1,17 +1,35 @@
-"""模拟真实流量与业务数据：生成用户/意图，跑编排，聚合 P7/P8 指标。"""
+"""模拟真实流量与业务数据。
+
+用法：
+  python -m scripts.simulate                        # mock，快，测指标口径
+  python -m scripts.simulate --provider qwen --n 10 # 真实模型，测成本/延迟
+"""
 from __future__ import annotations
 
+import argparse
 import asyncio
+import base64
 import json
 import os
 import random
+import struct
 import time
+import zlib
 
-os.environ["LLM_PROVIDER"] = "mock"
-os.environ["VLM_PROVIDER"] = "mock"
-os.environ["EMBEDDING_PROVIDER"] = "mock"
-os.environ["VECTOR_PROVIDER"] = "mock"
+AP = argparse.ArgumentParser()
+AP.add_argument("--n", type=int, default=200)
+AP.add_argument("--concurrency", type=int, default=20)
+AP.add_argument("--seed", type=int, default=42)
+AP.add_argument("--provider", choices=["mock", "qwen"], default="mock")
+ARGS = AP.parse_args()
 
+if ARGS.provider == "mock":
+    os.environ["LLM_PROVIDER"] = "mock"
+    os.environ["VLM_PROVIDER"] = "mock"
+    os.environ["EMBEDDING_PROVIDER"] = "mock"
+    os.environ["VECTOR_PROVIDER"] = "mock"
+
+# 延迟导入，确保 provider env 生效
 from app.config import settings
 from app.core.cost import estimate_project_cost
 from app.modules.orchestration.graph import run_project
@@ -33,11 +51,29 @@ SEGMENTS = {
 }
 
 
-async def run_one(i: int, rng: random.Random) -> dict:
+def _png_data_url(w: int = 200, h: int = 120, rgb=(120, 80, 40)) -> str:
+    def chunk(typ, data):
+        c = struct.pack(">I", len(data)) + typ + data
+        return c + struct.pack(">I", zlib.crc32(typ + data) & 0xFFFFFFFF)
+
+    ihdr = struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)
+    raw = (b"\x00" + bytes(rgb) * w) * h
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+    return "data:image/png;base64," + base64.b64encode(png).decode()
+
+
+DATA_URL = _png_data_url()
+
+
+async def run_one(i: int, rng: random.Random, provider: str) -> dict:
     segment = rng.choice(list(SEGMENTS))
+    use_image = provider == "qwen" and rng.random() < 0.3
     intent = rng.choice(INTENTS)
     t0 = time.perf_counter()
-    state = await run_project(intent_text=intent)
+    if use_image:
+        state = await run_project(image=DATA_URL)
+    else:
+        state = await run_project(intent_text=intent)
     lat = time.perf_counter() - t0
 
     cfg = SEGMENTS[segment]
@@ -47,7 +83,7 @@ async def run_one(i: int, rng: random.Random) -> dict:
     return {
         "project": i,
         "segment": segment,
-        "intent": intent,
+        "input": "image" if use_image else "text",
         "status": state.status,
         "material": state.material_id,
         "latency": lat,
@@ -59,21 +95,24 @@ async def run_one(i: int, rng: random.Random) -> dict:
     }
 
 
-async def main(n: int = 200, concurrency: int = 20, seed: int = 42) -> None:
-    rng = random.Random(seed)
-    sem = asyncio.Semaphore(concurrency)
+async def main() -> None:
+    if ARGS.provider == "qwen":
+        print("⚠️  使用真实模型（qwen），将产生真实 API 调用与成本。")
+    rng = random.Random(ARGS.seed)
+    sem = asyncio.Semaphore(ARGS.concurrency)
 
     async def one(i: int) -> dict:
         async with sem:
-            return await run_one(i, rng)
+            return await run_one(i, rng, ARGS.provider)
 
     t0 = time.perf_counter()
-    results = await asyncio.gather(*[one(i) for i in range(n)])
+    results = await asyncio.gather(*[one(i) for i in range(ARGS.n)])
     total = time.perf_counter() - t0
 
     report = aggregate(results, total)
-    report["seed"] = seed
-    report["concurrency"] = concurrency
+    report["seed"] = ARGS.seed
+    report["concurrency"] = ARGS.concurrency
+    report["provider"] = ARGS.provider
     report["model"] = settings.llm_model
 
     print(json.dumps(report, ensure_ascii=False, indent=2))
