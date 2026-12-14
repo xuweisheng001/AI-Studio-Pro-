@@ -1,12 +1,11 @@
-"""模块 B 工具实现：依赖 LLMClient / VLMClient 抽象，mock 为默认。
-
-接入真实模型时：create_llm_client/create_vlm_client 返回真实实现，
-本模块无需改动。
-"""
+"""模块 B 工具实现：依赖 LLM / VLM / Embedding / VectorStore 抽象，mock 为默认。"""
 from __future__ import annotations
 
 from app.contracts.schemas import DesignSpec, PreviewCheck
+from app.core.embedding import EmbeddingClient, create_embedding_client
 from app.core.llm import LLMClient, MockLLMClient, MockVLMClient, VLMClient
+from app.core.vector import VectorStore
+from app.modules.multimodal.rag import build_asset_store, retrieve_assets
 
 INTENT_PROMPT = "识别图片中的目标物品、推荐材料、大致尺寸(mm)与风格"
 DESIGN_SCHEMA = {
@@ -23,7 +22,6 @@ DESIGN_SCHEMA = {
 
 
 def _coerce_spec(spec: dict) -> DesignSpec:
-    """容错清洗：模型输出可能缺字段/字段为 None，落为合法 DesignSpec。"""
     size = spec.get("size_mm")
     if not isinstance(size, (list, tuple)) or len(size) != 2:
         size = [120.0, 80.0]
@@ -45,10 +43,6 @@ def generate_svg(spec: DesignSpec) -> dict:
     return {"svg": svg, "preview_url": "https://mock/preview.png", "asset_refs": []}
 
 
-def retrieve_assets(query: str) -> list[dict]:
-    return [{"id": "asset-1", "title": "铭牌模板", "thumb": "https://mock/a1.png", "tags": ["nameplate"]}]
-
-
 def preview_check(svg: str, intent: str) -> PreviewCheck:
     return PreviewCheck(ok=True, issues=[], score=0.95)
 
@@ -56,9 +50,13 @@ def preview_check(svg: str, intent: str) -> PreviewCheck:
 def build_multimodal_tools(
     llm: LLMClient | None = None,
     vlm: VLMClient | None = None,
+    embedder: EmbeddingClient | None = None,
+    store: VectorStore | None = None,
 ) -> dict:
     llm = llm or MockLLMClient()
     vlm = vlm or MockVLMClient()
+    embedder = embedder or create_embedding_client()
+    store = store or build_asset_store()
 
     async def _intent(image: str):
         raw = await vlm.describe(image, INTENT_PROMPT)
@@ -69,7 +67,7 @@ def build_multimodal_tools(
         return generate_svg(spec)
 
     async def _assets(query: str):
-        return retrieve_assets(query)
+        return await retrieve_assets(query, embedder, store)
 
     async def _preview(svg: str, intent: str):
         return preview_check(svg, intent)

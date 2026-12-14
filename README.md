@@ -78,6 +78,9 @@ python -m scripts.eval
 | `DASHSCOPE_BASE_URL` | DashScope OpenAI 兼容端点 | `https://dashscope.aliyuncs.com/compatible-mode/v1` |
 | `LLM_MODEL` / `VLM_MODEL` | 模型名 | `qwen-plus` / `qwen3-vl-plus` |
 | `PG_DSN` | PostgreSQL 连接串 | `postgresql://aisp:aisp@localhost:5433/aisp` |
+| `VECTOR_PROVIDER` | 向量库实现：`mock` / `milvus` | `mock` |
+| `MILVUS_URI` | Milvus 地址 | `http://localhost:19530` |
+| `EMBEDDING_PROVIDER` | embedding 实现：`mock` / `qwen` | `mock` |
 
 模型接入方式：实现 `LLMClient` / `VLMClient` 接口，并在 `create_llm_client` / `create_vlm_client` 注册对应 provider，编排与工具层零改动。
 

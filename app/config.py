@@ -45,6 +45,13 @@ class Settings:
         self.machine_api_url = os.getenv("MACHINE_API_URL", "")
         self.machine_api_key = os.getenv("MACHINE_API_KEY", "")
 
+        # 向量库与 embedding
+        self.vector_provider = os.getenv("VECTOR_PROVIDER", "mock")
+        self.milvus_uri = os.getenv("MILVUS_URI", "http://localhost:19530")
+        self.milvus_collection = os.getenv("MILVUS_COLLECTION", "assets")
+        self.embedding_provider = os.getenv("EMBEDDING_PROVIDER", "mock")
+        self.embedding_model = os.getenv("EMBEDDING_MODEL", "text-embedding-v3")
+
         self.edge_enabled = os.getenv("EDGE_ENABLED", "1") == "1"
 
 
