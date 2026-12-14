@@ -5,7 +5,9 @@ from app.contracts.schemas import DesignSpec, PreviewCheck
 from app.core.embedding import EmbeddingClient, create_embedding_client
 from app.core.llm import LLMClient, MockLLMClient, MockVLMClient, VLMClient
 from app.core.vector import VectorStore
+from app.errors import ValidationError
 from app.modules.multimodal.rag import build_asset_store, retrieve_assets
+from app.modules.multimodal.svg import render_svg, validate_svg
 
 INTENT_PROMPT = "识别图片中的目标物品、推荐材料、大致尺寸(mm)与风格"
 DESIGN_SCHEMA = {
@@ -35,11 +37,10 @@ def _coerce_spec(spec: dict) -> DesignSpec:
 
 
 def generate_svg(spec: DesignSpec) -> dict:
-    svg = (
-        f'<svg width="{spec.size_mm[0]}" height="{spec.size_mm[1]}" '
-        'xmlns="http://www.w3.org/2000/svg"><text x="10" y="30">'
-        f"{spec.item}</text></svg>"
-    )
+    svg = render_svg(spec)
+    issues = validate_svg(svg)
+    if issues:
+        raise ValidationError("; ".join(issues))
     return {"svg": svg, "preview_url": "https://mock/preview.png", "asset_refs": []}
 
 
