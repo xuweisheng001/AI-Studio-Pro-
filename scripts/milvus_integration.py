@@ -1,21 +1,21 @@
-"""Milvus 真实联调：建 collection、写入素材、检索。
+"""Milvus 真实联调（本地 Milvus Lite，无需 Docker）。
 
-前置：docker compose up -d etcd minio milvus
+用法：python -m scripts.milvus_integration
 """
 from __future__ import annotations
 
 import asyncio
 import os
 
-os.environ["VECTOR_PROVIDER"] = "milvus"
-
 from app.core.embedding import MockEmbeddingClient
 from app.core.vector import MilvusVectorStore
 from app.modules.multimodal.rag import ASSET_CATALOG, retrieve_assets
 
+URI = os.getenv("MILVUS_URI", "./milvus_lite.db")
+
 
 async def main() -> None:
-    store = MilvusVectorStore("http://localhost:19530", "assets", dim=64)
+    store = MilvusVectorStore(URI, "assets", dim=64)
     embedder = MockEmbeddingClient()
 
     for item in ASSET_CATALOG:

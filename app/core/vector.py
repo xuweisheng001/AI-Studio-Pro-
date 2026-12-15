@@ -63,6 +63,9 @@ class MilvusVectorStore(VectorStore):
                 schema.add_field("vector", DataType.FLOAT_VECTOR, dim=self.dim)
                 schema.add_field("meta", DataType.VARCHAR, max_length=4096)
                 self._client.create_collection(self.collection, schema=schema, metric_type="COSINE")
+                index_params = self._client.prepare_index_params()
+                index_params.add_index(field_name="vector", index_type="AUTOINDEX", metric_type="COSINE")
+                self._client.create_index(self.collection, index_params)
         return self._client
 
     def upsert(self, item_id: str, vector: list[float], metadata: dict) -> None:

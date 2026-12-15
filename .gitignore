@@ -7,3 +7,6 @@ venv/
 dist/
 *.egg-info/
 sim_report.json
+
+*.db
+milvus_lite.db

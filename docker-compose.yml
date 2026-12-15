@@ -11,7 +11,7 @@ services:
     image: redis:7
     ports: ["6379:6379"]
   minio:
-    image: minio/minio:latest
+    image: docker.m.daocloud.io/minio/minio:latest
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: minioadmin
@@ -27,7 +27,7 @@ services:
     command: etcd -advertise-client-urls=http://127.0.0.1:2379 -listen-client-urls http://0.0.0.0:2379 --data-dir /etcd
     ports: ["2379:2379"]
   milvus:
-    image: milvusdb/milvus:v2.4.0
+    image: docker.m.daocloud.io/milvusdb/milvus:v2.4.0
     command: ["milvus", "run", "standalone"]
     environment:
       ETCD_ENDPOINTS: etcd:2379

@@ -1,4 +1,4 @@
-"""Milvus 真实联调测试（不可达则跳过）。"""
+"""Milvus 本地联调测试（Milvus Lite，无需 Docker）。"""
 from __future__ import annotations
 
 import pytest
@@ -9,12 +9,13 @@ from app.modules.multimodal.rag import ASSET_CATALOG, retrieve_assets
 
 
 @pytest.mark.asyncio
-async def test_milvus_search_if_available():
-    store = MilvusVectorStore("http://localhost:19530", "assets_test", dim=64)
+async def test_milvus_local_search(tmp_path):
+    uri = str(tmp_path / "milvus_lite.db")
+    store = MilvusVectorStore(uri, "assets_test", dim=64)
     try:
         store._ensure()
     except Exception as e:  # noqa: BLE001
-        pytest.skip(f"Milvus 不可达: {e}")
+        pytest.skip(f"本地 Milvus 不可用: {e}")
 
     embedder = MockEmbeddingClient()
     for item in ASSET_CATALOG:
